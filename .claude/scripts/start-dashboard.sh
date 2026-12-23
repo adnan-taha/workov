@@ -252,8 +252,28 @@ def listen_pids(port):
     return seen
 
 
+def socket_blocked():
+    # A sandbox (the Codex CLI's default, for example) can forbid sockets
+    # outright. Probe with an ephemeral loopback bind so that case is reported
+    # as "blocked" instead of crashing into the "other process" fallback.
+    try:
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", 0))
+        finally:
+            s.close()
+    except PermissionError as e:
+        return str(e) or "permission denied"
+    return None
+
+
 def cmd_holder(port, root, pidfile):
     port = int(port)
+    blocked = socket_blocked()
+    if blocked:
+        print("blocked")
+        print(clean(blocked))
+        return
     if not listening(port):
         print("free")
         return
@@ -585,6 +605,10 @@ esac
 START_SERVER=0
 MOVED=0
 case "$HOLDER_KIND" in
+  blocked)
+    echo "start-dashboard.sh: error: this session may not open network ports ($HOLDER_DESC), so the dashboard cannot start here. This is a sandbox, not a busy port: start the dashboard from a normal terminal, or allow network access (Codex: trust the project so .codex/config.toml applies)." >&2
+    exit 1
+    ;;
   free)
     START_SERVER=1
     ;;

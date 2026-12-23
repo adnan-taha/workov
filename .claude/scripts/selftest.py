@@ -1852,6 +1852,93 @@ def check_scripts_python_isolated(ctx: Ctx):
     return PASS, "{} python3 commands in .claude/scripts/*.sh are isolated".format(total)
 
 
+def check_router_skill_reachable(ctx: Ctx):
+    """The router skill exists and Codex can reach it through .agents/skills."""
+    skill = REPO_ROOT / ".claude" / "skills" / "router" / "SKILL.md"
+    if not skill.is_file():
+        return FAIL, ".claude/skills/router/SKILL.md is missing"
+    text = skill.read_text(encoding="utf-8", errors="ignore")
+    if not re.search(r"(?m)^name:\s*router\s*$", text):
+        return FAIL, "router SKILL.md has no 'name: router' frontmatter"
+    if ".claude/agents/router.md" not in text:
+        return FAIL, "router SKILL.md does not point to .claude/agents/router.md"
+    via_link = REPO_ROOT / ".agents" / "skills" / "router" / "SKILL.md"
+    if not via_link.is_file():
+        return FAIL, ".agents/skills/router/SKILL.md does not resolve (Codex cannot see the skill)"
+    router_md = (REPO_ROOT / ".claude" / "agents" / "router.md").read_text(encoding="utf-8", errors="ignore")
+    if ".claude/skills/router/SKILL.md" not in router_md:
+        return FAIL, "router.md does not point to the router skill's tool map"
+    return PASS, "router skill present, reachable via .agents/skills, and linked from router.md"
+
+
+def check_unknown_model_priced_high(ctx: Ctx):
+    """An unknown model is priced at the most expensive configured rate."""
+    import importlib.util
+    path = REPO_ROOT / ".claude" / "scripts" / "telemetry.py"
+    spec = importlib.util.spec_from_file_location("selftest_telemetry_price", str(path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rates = {"cheap": {"in": 1e-7, "out": 2e-7, "cache": 1e-8},
+             "dear": {"in": 1.5e-5, "out": 7.5e-5, "cache": 1.5e-6}}
+    key, rate = mod._price("some-future-model", rates)
+    if key != "unknown" or rate is not rates["dear"]:
+        return FAIL, "unknown model priced as {!r} at {!r}, want 'unknown' at the dearest rate".format(key, rate)
+    key, rate = mod._price("model-cheap-1", rates)
+    if key != "cheap" or rate is not rates["cheap"]:
+        return FAIL, "a known model was priced as {!r}".format(key)
+    return PASS, "unknown model -> dearest rate (flagged 'unknown'); known model -> its own rate"
+
+
+def check_dashboard_reports_blocked_sockets(ctx: Ctx):
+    """start-dashboard.sh's holder probe says 'blocked' when sockets are forbidden."""
+    src = (REPO_ROOT / ".claude" / "scripts" / "start-dashboard.sh").read_text(encoding="utf-8")
+    m = re.search(r"read -r -d '' SD_PY <<'PYEOF' \|\| true\n(.*?)\nPYEOF\n", src, re.S)
+    if not m:
+        return FAIL, "cannot find the embedded SD_PY block"
+    if 'blocked)' not in src:
+        return FAIL, "start-dashboard.sh has no 'blocked' holder case"
+    driver = (
+        "import socket, sys\n"
+        "src = sys.stdin.read()\n"
+        "class Boom(socket.socket):\n"
+        "    def __init__(self, *a, **k):\n"
+        "        raise PermissionError(1, 'Operation not permitted')\n"
+        "socket.socket = Boom\n"
+        "sys.argv = ['sd', 'holder', '3080', '/nonexistent', '/nonexistent/pid']\n"
+        "exec(compile(src, 'sd_py', 'exec'), {'__name__': '__main__'})\n"
+    )
+    proc = subprocess.run([sys.executable, "-I", "-c", driver], input=m.group(1),
+                          capture_output=True, text=True, timeout=20)
+    first = (proc.stdout.splitlines() or [""])[0]
+    if proc.returncode != 0 or first != "blocked":
+        return FAIL, "holder with forbidden sockets printed {!r} (exit {}), want 'blocked'".format(
+            proc.stdout.strip()[:120], proc.returncode)
+    return PASS, "holder probe prints 'blocked' when socket() raises EPERM, and the shell handles that case"
+
+
+def check_codex_harness_files(ctx: Ctx):
+    """Codex support: project config shipped, and delegate-task.sh uses valid, safe flags."""
+    cfg = REPO_ROOT / ".codex" / "config.toml"
+    if not cfg.is_file():
+        return FAIL, ".codex/config.toml is missing"
+    text = cfg.read_text(encoding="utf-8")
+    for needle in ("network_access = true", 'writable_roots = [".git"]'):
+        if needle not in text:
+            return FAIL, ".codex/config.toml lacks {}".format(needle)
+    install = (REPO_ROOT / ".claude" / "scripts" / "install.sh").read_text(encoding="utf-8")
+    manifest = re.search(r"MANIFEST=\((.*?)\)", install, re.S)
+    if not manifest or ".codex/config.toml" not in manifest.group(1).split():
+        return FAIL, "install.sh MANIFEST does not include .codex/config.toml"
+    delegate = (REPO_ROOT / ".claude" / "scripts" / "delegate-task.sh").read_text(encoding="utf-8")
+    code = "\n".join(l for l in delegate.splitlines() if not l.lstrip().startswith("#"))
+    if "--full-auto" in code:
+        return FAIL, "delegate-task.sh still passes --full-auto (removed in codex-cli 0.179)"
+    review = [l for l in code.splitlines() if "--sandbox read-only" in l]
+    if not review or any("||" in l or "2>/dev/null" in l for l in review):
+        return FAIL, "codex review must run read-only with no unsandboxed fallback and visible errors"
+    return PASS, ".codex/config.toml shipped and installed; delegate-task.sh codex flags valid and review stays read-only"
+
+
 # --- runner ------------------------------------------------------------------
 # FR-1 inventory. Execution order matters: auth_lockout runs LAST among the
 # server checks (it locks the client IP for 10 minutes), and apply-setup /
@@ -1892,6 +1979,10 @@ RUN_ORDER = [
     ("no_live_token_in_files", check_no_live_token_in_files),
     ("no_provider_secrets_in_files", check_no_provider_secrets_in_files),
     ("scripts_python_isolated", check_scripts_python_isolated),
+    ("router_skill_reachable", check_router_skill_reachable),
+    ("unknown_model_priced_high", check_unknown_model_priced_high),
+    ("dashboard_reports_blocked_sockets", check_dashboard_reports_blocked_sockets),
+    ("codex_harness_files", check_codex_harness_files),
 ]
 CHECK_NAMES = [name for name, _ in RUN_ORDER]
 SERVER_CHECKS = {

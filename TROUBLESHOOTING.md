@@ -26,6 +26,14 @@ Quick reference:
 
 ---
 
+## Codex: worktree, commit or dashboard fails
+
+**Symptom.** Running the router in Codex, a worker reports `fatal: cannot lock ref 'refs/heads/feat/NNN-...'`, commits or merges fail, a dev server fails with `PermissionError: [Errno 1] Operation not permitted`, or `start-dashboard.sh` says `this session may not open network ports`.
+
+**Cause.** Codex's default `workspace-write` sandbox keeps `.git` read-only and blocks sockets. The project's `.codex/config.toml` allows both, but Codex reads a project's config only after you trust the project.
+
+**Fix.** Trust the project: answer yes when Codex asks on its first run in the repository. Then start the router again with `$router`. To check by hand, run `codex exec "run: git branch workov-probe && git branch -D workov-probe"` and look for exit code 0. A global `~/.codex/AGENTS.md` that forbids commits also stops workers and the merger. Relax that rule for this repository.
+
 ## Port conflicts
 
 **Symptom.** A worker's dev server fails with `Address already in use`, the tester cannot reach `http://127.0.0.1:310x`, or the dashboard will not start on `:3080`. The watchdog report lists a `ports` entry that is `listening: true` for a port the router was about to assign (or one that went silent for a live worker).

@@ -50,9 +50,13 @@ case "$TARGET" in
     fi
 
     if [ "$ACTION" = "exec" ]; then
-      codex exec --full-auto "$FULL_PROMPT"
+      # --full-auto was removed in codex-cli 0.179; -s workspace-write is the same sandbox
+      # (writes limited to the working tree) without the old flag.
+      codex exec -s workspace-write "$FULL_PROMPT"
     else
-      codex exec --sandbox read-only "$FULL_PROMPT" 2>/dev/null || codex exec "$FULL_PROMPT"
+      # A review must stay read-only: no fallback to an unsandboxed run, and
+      # Codex's own errors stay visible on stderr.
+      codex exec --sandbox read-only "$FULL_PROMPT"
     fi
     ;;
 
