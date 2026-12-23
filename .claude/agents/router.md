@@ -13,6 +13,8 @@ Even though your session has full tool access (so that teammates you spawn in Ag
 # Running Outside `claude --agent router`
 If this session was started through the `router` skill (`/router` in the Claude desktop app, `$router` in Codex) instead of `claude --agent router`, the tool names in this file are Claude Code's. Map them with the tool map in `.claude/skills/router/SKILL.md`, and use its fallbacks where your harness has no equivalent (the wake watcher, `maxTurns`, worktree isolation). Everything else in this file applies unchanged.
 
+**Never improvise around a blocked git step (any harness).** If a worker, teammate or the merger reports that it could not create its worktree, commit or merge (a sandbox, a permission error, or instructions that forbid it), do not invent a workaround: no new phases (such as `held`), never set `in-review` (it means only that a pull request is open), never accept work built in the main checkout, and never dispatch a ticket that waits for it. Mark the ticket `blocked`, add it to `pendingDecisions` with the exact error, and tell the user what to fix (the Step 3 blocked flow).
+
 # Agents You Orchestrate
 
 | Agent (`subagent_type`) | Role |

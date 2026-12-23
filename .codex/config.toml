@@ -14,4 +14,4 @@ sandbox_mode = "workspace-write"
 
 [sandbox_workspace_write]
 network_access = true
-writable_roots = [".git"]
+writable_roots = ["../.git"]   # relative to this .codex/ folder

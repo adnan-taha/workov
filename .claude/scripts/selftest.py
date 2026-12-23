@@ -1922,7 +1922,7 @@ def check_codex_harness_files(ctx: Ctx):
     if not cfg.is_file():
         return FAIL, ".codex/config.toml is missing"
     text = cfg.read_text(encoding="utf-8")
-    for needle in ("network_access = true", 'writable_roots = [".git"]'):
+    for needle in ("network_access = true", 'writable_roots = ["../.git"]'):
         if needle not in text:
             return FAIL, ".codex/config.toml lacks {}".format(needle)
     install = (REPO_ROOT / ".claude" / "scripts" / "install.sh").read_text(encoding="utf-8")
@@ -1937,6 +1937,34 @@ def check_codex_harness_files(ctx: Ctx):
     if not review or any("||" in l or "2>/dev/null" in l for l in review):
         return FAIL, "codex review must run read-only with no unsandboxed fallback and visible errors"
     return PASS, ".codex/config.toml shipped and installed; delegate-task.sh codex flags valid and review stays read-only"
+
+
+def check_delegate_skips_inside_codex(ctx: Ctx):
+    """delegate-task.sh codex skips (exit 75) inside Codex and never starts a nested codex."""
+    import tempfile
+    script = REPO_ROOT / ".claude" / "scripts" / "delegate-task.sh"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        marker = tmp / "called"
+        fake = tmp / "codex"
+        fake.write_text("#!/bin/sh\ntouch '{}'\nexit 0\n".format(marker))
+        fake.chmod(0o755)
+        env = dict(os.environ, PATH="{}:{}".format(tmp, os.environ.get("PATH", "")),
+                   CODEX_THREAD_ID="selftest")
+        for action in ("review", "exec"):
+            proc = subprocess.run(["bash", str(script), "codex", action, "x"], cwd=str(tmp),
+                                  env=env, capture_output=True, text=True, timeout=20)
+            if proc.returncode != 75 or "already running inside Codex" not in proc.stderr:
+                return FAIL, "{}: exit {} stderr {!r}, want exit 75 and the skip message".format(
+                    action, proc.returncode, proc.stderr.strip()[:160])
+            if marker.exists():
+                return FAIL, "{}: the nested codex was started".format(action)
+        env.pop("CODEX_THREAD_ID")
+        proc = subprocess.run(["bash", str(script), "codex", "review", "x"], cwd=str(tmp),
+                              env=env, capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0 or not marker.exists():
+            return FAIL, "outside Codex the delegate did not run (exit {})".format(proc.returncode)
+    return PASS, "inside Codex: review and exec exit 75 with the skip message and no nested codex; outside: codex runs"
 
 
 # --- runner ------------------------------------------------------------------
@@ -1983,6 +2011,7 @@ RUN_ORDER = [
     ("unknown_model_priced_high", check_unknown_model_priced_high),
     ("dashboard_reports_blocked_sockets", check_dashboard_reports_blocked_sockets),
     ("codex_harness_files", check_codex_harness_files),
+    ("delegate_skips_inside_codex", check_delegate_skips_inside_codex),
 ]
 CHECK_NAMES = [name for name, _ in RUN_ORDER]
 SERVER_CHECKS = {

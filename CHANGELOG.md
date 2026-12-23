@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed: `delegate-task.sh codex exec` used `--full-auto`, which Codex 0.179 removed, so every delegated task failed. It now uses `-s workspace-write`.
 - Fixed: `delegate-task.sh codex review` reran without the read-only sandbox when the first run failed, and hid Codex's errors.
 - Fixed: `start-dashboard.sh` reported a sandbox that forbids sockets as "port in use by a process that is not this project's dashboard". It now says the session may not open network ports.
+- Fixed: `.codex/config.toml` pointed `writable_roots` at `.codex/.git`, because Codex resolves it relative to the `.codex/` folder. It is now `../.git`.
+- Fixed: under Codex the router improvised when git was blocked: it built in the main checkout, marked tickets `in-review` and dispatched dependent tickets. The router, the worker and the `router` skill now stop and ask, and the skill catches instructions that forbid commits before the first dispatch.
+- Fixed: `delegate-task.sh codex` called from inside Codex now skips cleanly (exit 75) instead of failing with `Read-only file system`.
 - Changed: telemetry prices a model missing from `telemetry.rates` at the most expensive rate instead of the cheapest, so budget caps err on the side of stopping early.
 
 ## [0.1]
