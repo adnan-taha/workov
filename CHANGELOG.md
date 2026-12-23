@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed: `delegate-task.sh codex` called from inside Codex now skips cleanly (exit 75) instead of failing with `Read-only file system`.
 - Changed: telemetry prices a model missing from `telemetry.rates` at the most expensive rate instead of the cheapest, so budget caps err on the side of stopping early.
 
+- Added: `workov-run.sh <codex|claude|opencode>` runs everything in one command: it refuses uncommitted tickets, starts the dashboard from your shell, warns about unpriced models, checks Codex trust, and gives the Codex router permission to commit in the repository.
+- Added: `apply-setup.py --rate MODEL=IN/OUT[/CACHE]` sets a model's price in `telemetry.rates`.
+- Fixed: inside Codex, `start-dashboard.sh` started a server that Codex killed as soon as the command ended. It now refuses with exit 75 and says how to start the dashboard so it stays up.
+
 ## [0.1]
 
 First release of workov.

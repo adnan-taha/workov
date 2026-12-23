@@ -22,6 +22,7 @@ Use this when the session was not started as the router (`claude --agent router`
 | Bash `run_in_background: true` (the wake watcher) | the same | not available | apply item 8 of `# Wake Watcher`: never arm the watcher |
 | `maxTurns` on a spawn | the same | not available | put `Budget: $<usd> / <turns> turns` in the spawn prompt and stop the agent (`interrupt_agent`) once its heartbeat `turnsUsed` reaches the cap. This is a cooperative cap, not a hard stop, so say so once at session start |
 | worker `isolation: worktree` | automatic | not automatic | add to every worker and teammate spawn prompt: `Before anything else, create your worktree with git worktree add .claude/worktrees/<NNN-slug> -b feat/<NNN-slug> (reuse it if it already exists) and work only inside it.` The worker runs that git command, never you |
+| Step 0 `bash .claude/scripts/start-dashboard.sh` | the same | exits `75` if no dashboard of this project is running yet, because Codex would kill it when the command ends | tell the user that line once and continue without the dashboard. The USD cap is then off (Budget Enforcement already warns); turn caps still apply |
 | `model:` / `effort:` in the agent file | the same | ignore Claude model names; spawn with the session's model | |
 
 ## Before the first dispatch on Codex

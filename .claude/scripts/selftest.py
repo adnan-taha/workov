@@ -1967,6 +1967,98 @@ def check_delegate_skips_inside_codex(ctx: Ctx):
     return PASS, "inside Codex: review and exec exit 75 with the skip message and no nested codex; outside: codex runs"
 
 
+def _fixture_copy(ctx: Ctx, tmp: Path) -> Path:
+    """A private copy of the fixture's scripts, specs and agent-free tree."""
+    dst = tmp / "repo"
+    shutil.copytree(str(ctx.fixture / ".claude"), str(dst / ".claude"))
+    shutil.copytree(str(ctx.fixture / "specs"), str(dst / "specs"))
+    return dst
+
+
+def _git(repo: Path, *args):
+    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                          cwd=str(repo), capture_output=True, text=True, timeout=30)
+
+
+def check_run_dry_run(ctx: Ctx):
+    """workov-run.sh codex --dry-run: override in the prompt; uncommitted tickets refused."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo = _fixture_copy(ctx, tmp)
+        board = repo / "specs" / "tickets" / "BOARD.md"
+        board.write_text(board.read_text(encoding="utf-8")
+                         + "| 123 | Selftest ready ticket | ready | solo | P1 | alongside |\n", encoding="utf-8")
+        (repo / ".gitignore").write_text("job/\n__pycache__/\n", encoding="utf-8")
+        _git(repo, "init", "-q", "-b", "main")
+        _git(repo, "add", "-A")
+        if _git(repo, "commit", "-q", "-m", "fixture").returncode != 0:
+            return FAIL, "could not commit the fixture copy"
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        (bindir / "codex").write_text("#!/bin/sh\nexit 0\n")
+        (bindir / "codex").chmod(0o755)
+        env = dict(os.environ, PATH="{}:{}".format(bindir, os.environ.get("PATH", "")),
+                   HOME=str(tmp / "home"), CODEX_HOME=str(tmp / "home" / ".codex"))
+        env.pop("CODEX_THREAD_ID", None)
+        script = repo / ".claude" / "scripts" / "workov-run.sh"
+        proc = subprocess.run(["bash", str(script), "codex", "--dry-run"], cwd=str(repo),
+                              env=env, capture_output=True, text=True, timeout=90)
+        out = proc.stdout + proc.stderr
+        if proc.returncode != 0:
+            return FAIL, "dry run exit {}: {}".format(proc.returncode, out.strip()[-200:])
+        line = next((l for l in out.splitlines() if "would run:" in l), "")
+        if "codex exec --subagents" not in line or "router" not in line or "no-commit" not in line:
+            return FAIL, "dry-run command lacks codex exec --subagents, $router or the override: {!r}".format(line[:200])
+        (repo / "specs" / "tickets" / "124-untracked").mkdir()
+        (repo / "specs" / "tickets" / "124-untracked" / "rd.md").write_text("x\n")
+        proc = subprocess.run(["bash", str(script), "codex", "--dry-run"], cwd=str(repo),
+                              env=env, capture_output=True, text=True, timeout=90)
+        if proc.returncode != 1 or "not committed" not in proc.stderr:
+            return FAIL, "an untracked ticket was not refused (exit {})".format(proc.returncode)
+    return PASS, "dry run prints codex exec --subagents with $router and the commit override; uncommitted tickets -> exit 1"
+
+
+def check_dashboard_refuses_inside_codex(ctx: Ctx):
+    """start-dashboard.sh inside Codex exits 75 instead of starting a doomed server."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _fixture_copy(ctx, Path(tmp))
+        port = pick_ephemeral_port()
+        env = dict(os.environ, CODEX_THREAD_ID="selftest")
+        proc = subprocess.run(["bash", str(repo / ".claude" / "scripts" / "start-dashboard.sh"),
+                               "--port", str(port), "--tunnel", "local"], cwd=str(repo),
+                              env=env, capture_output=True, text=True, timeout=60)
+        if proc.returncode != 75 or "inside Codex" not in proc.stderr:
+            return FAIL, "exit {} stderr {!r}, want exit 75 and the Codex message".format(
+                proc.returncode, proc.stderr.strip()[-160:])
+        if port_listening(port):
+            return FAIL, "something listens on :{} after the refusal".format(port)
+    return PASS, "inside Codex: exit 75 with the message, nothing listening on :{}".format(port)
+
+
+def check_apply_setup_rate_flag(ctx: Ctx):
+    """apply-setup.py --rate writes one telemetry rate; a bad value exits 2 and writes nothing."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _fixture_copy(ctx, Path(tmp))
+        script = repo / ".claude" / "scripts" / "apply-setup.py"
+        cfg = repo / "specs" / "workov.config.json"
+        ok = subprocess.run([sys.executable, str(script), "--config", str(cfg), "--rate", "foo-model=2/8"],
+                            cwd=str(repo), capture_output=True, text=True, timeout=60)
+        if ok.returncode != 0:
+            return FAIL, "--rate foo-model=2/8 exited {}".format(ok.returncode)
+        rate = json.loads(cfg.read_text(encoding="utf-8"))["telemetry"]["rates"].get("foo-model")
+        if rate != {"in": 2.0, "out": 8.0, "cache": 0.2}:
+            return FAIL, "foo-model rate is {!r}".format(rate)
+        before = cfg.read_bytes()
+        bad = subprocess.run([sys.executable, str(script), "--config", str(cfg), "--rate", "bad=x/1"],
+                             cwd=str(repo), capture_output=True, text=True, timeout=60)
+        if bad.returncode != 2 or cfg.read_bytes() != before:
+            return FAIL, "--rate bad=x/1 exited {} (want 2) or changed the config".format(bad.returncode)
+    return PASS, "--rate foo-model=2/8 -> in 2, out 8, cache 0.2; --rate bad=x/1 -> exit 2, config unchanged"
+
+
 # --- runner ------------------------------------------------------------------
 # FR-1 inventory. Execution order matters: auth_lockout runs LAST among the
 # server checks (it locks the client IP for 10 minutes), and apply-setup /
@@ -2012,6 +2104,9 @@ RUN_ORDER = [
     ("dashboard_reports_blocked_sockets", check_dashboard_reports_blocked_sockets),
     ("codex_harness_files", check_codex_harness_files),
     ("delegate_skips_inside_codex", check_delegate_skips_inside_codex),
+    ("run_dry_run", check_run_dry_run),
+    ("dashboard_refuses_inside_codex", check_dashboard_refuses_inside_codex),
+    ("apply_setup_rate_flag", check_apply_setup_rate_flag),
 ]
 CHECK_NAMES = [name for name, _ in RUN_ORDER]
 SERVER_CHECKS = {

@@ -657,6 +657,15 @@ if [ -n "${LISTENER_PID:-}" ]; then
   echo "$LISTENER_PID" > "$JOB_DIR/dashboard-server.pid"
 fi
 
+if [ "$START_SERVER" -eq 1 ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
+  # Codex sets CODEX_THREAD_ID in its tool calls. A background server started
+  # there is killed when the tool call ends (and its pid is not a host pid),
+  # so do not start one that would silently vanish. A running dashboard of
+  # this project is still reused above (holder "own").
+  echo "Dashboard not started: inside Codex a background server is killed when this command ends. Start it from a terminal (bash .claude/scripts/start-dashboard.sh), or use bash .claude/scripts/workov-run.sh codex, which does it for you." >&2
+  exit 75
+fi
+
 if [ "$START_SERVER" -eq 1 ]; then
   echo "Starting Fleet Control Dashboard server on :$PORT..."
   nohup python3 "$REPO_ROOT/.claude/scripts/dashboard-server.py" --port "$PORT" > "$JOB_DIR/dashboard-server.log" 2>&1 &
