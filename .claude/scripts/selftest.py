@@ -1862,13 +1862,20 @@ def check_router_skill_reachable(ctx: Ctx):
         return FAIL, "router SKILL.md has no 'name: router' frontmatter"
     if ".claude/agents/router.md" not in text:
         return FAIL, "router SKILL.md does not point to .claude/agents/router.md"
+    if "workov router active" not in text:
+        return FAIL, "router SKILL.md does not announce the role ('workov router active')"
+    if "# Git Permission Check" not in text:
+        return FAIL, "router SKILL.md does not point to router.md's Git Permission Check"
     via_link = REPO_ROOT / ".agents" / "skills" / "router" / "SKILL.md"
     if not via_link.is_file():
         return FAIL, ".agents/skills/router/SKILL.md does not resolve (Codex cannot see the skill)"
     router_md = (REPO_ROOT / ".claude" / "agents" / "router.md").read_text(encoding="utf-8", errors="ignore")
     if ".claude/skills/router/SKILL.md" not in router_md:
         return FAIL, "router.md does not point to the router skill's tool map"
-    return PASS, "router skill present, reachable via .agents/skills, and linked from router.md"
+    check = re.search(r"(?ms)^# Git Permission Check\n(.*?)^# ", router_md)
+    if not check or "Exception: workov projects." not in check.group(1):
+        return FAIL, "router.md has no '# Git Permission Check' section with the exception text"
+    return PASS, "router skill present, reachable via .agents/skills, announces the role, and runs the git permission check"
 
 
 def check_unknown_model_priced_high(ctx: Ctx):

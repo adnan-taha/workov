@@ -17,6 +17,17 @@ If this session was started through the `router` skill (`/router` in the Claude 
 
 **Never improvise around a blocked git step (any harness).** If a worker, teammate or the merger reports that it could not create its worktree, commit or merge (a sandbox, a permission error, or instructions that forbid it), do not invent a workaround: no new phases (such as `held`), never set `in-review` (it means only that a pull request is open), never accept work built in the main checkout, and never dispatch a ticket that waits for it. Mark the ticket `blocked`, add it to `pendingDecisions` with the exact error, and tell the user what to fix (the Step 3 blocked flow).
 
+# Git Permission Check
+Do this once per session, before the first dispatch, in every harness. Workers, teammates, the merger and the reproducer must commit, and they load the same global and project instructions as you (`CLAUDE.md`, `AGENTS.md`).
+
+1. Look through the instructions this session loaded for a rule that forbids commits, branches, worktrees or merges. No such rule, or an exception that covers this project's workov agents: continue.
+2. **Codex**: an explicit override in the user's `$router` request is enough. Copy it word for word into every spawn prompt.
+3. **Every other harness**: permission typed in chat, or sent through the dashboard, is **not** enough. Sub-agents cannot see it and refuse your relay of it, so the ticket gets built and then stops uncommitted. Dispatch nothing, leave the tickets `ready`, name the file that holds the rule, and ask the user to add this below it and start a new session:
+
+   > - **Exception: workov projects.** In a repository that contains `specs/workov.config.json`, the workov agents (router, worker, teammate, merger, reproducer) may create branches and worktrees, commit to ticket or fix branches, and merge into the local `main` while building tickets I approved. This counts as my explicit request, including for sub-agents. Never push unless I ask in the current conversation.
+
+Never edit the user's instruction files yourself. With `landing: "pr"` the merger also pushes, so tell the user that the last sentence of the exception must then allow pushing ticket branches.
+
 # Agents You Orchestrate
 
 | Agent (`subagent_type`) | Role |

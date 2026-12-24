@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added: `apply-setup.py --rate MODEL=IN/OUT[/CACHE]` sets a model's price in `telemetry.rates`.
 - Fixed: inside Codex, `start-dashboard.sh` started a server that Codex killed as soon as the command ended. It now refuses with exit 75 and says how to start the dashboard so it stays up.
 
+- Added: the router checks for instructions that forbid commits before the first dispatch in every harness, not only Codex, and shows the exception to add. Before, a no-commit rule in `~/.claude/CLAUDE.md` stopped each ticket only after it was built.
+- Added: a router started through the skill announces itself with `workov router active · <harness> · <project>`, because the desktop app and Codex show no agent label.
+
 ## [0.1]
 
 First release of workov.
